@@ -132,6 +132,7 @@
 
   function mostrar(uf, cargo, corrigirHash) {
     var meu = ++seq;
+    $("arquivos-recorte").hidden = true;
     $("sel-cargo").value = cargo;
     preencherUfs(cargo, uf);
     if (corrigirHash && location.hash !== Lib.buildHash(uf, cargo)) {
@@ -166,6 +167,7 @@
     var r = (dados.recortes || {})[atual.cargo];
     $("painel").hidden = false;
     renderResumo(dados, r);
+    renderArquivos(dados, atual.cargo);
     renderImporta(r);
     renderMaiores(r);
     renderCards();
@@ -205,6 +207,18 @@
     var parcial = "Dados parciais: as campanhas ainda entregam prestações e os números podem mudar. São estimativas.";
     if (dados.segundo_turno > 0) parcial += " Há " + dados.segundo_turno + " candidatura(s) em 2º turno, ainda em disputa.";
     $("resumo-parcial").textContent = parcial;
+  }
+
+  function renderArquivos(dados, cargo) {
+    var recorte = Lib.dadosRecorte(dados, cargo, indice);
+    if (!recorte) return;
+    var nome = "impulsionamento-" + recorte.uf + "-" + cargo;
+    var csv = $("baixar-csv"), json = $("baixar-json");
+    csv.download = nome + ".csv";
+    csv.href = "data:text/csv;charset=utf-8," + encodeURIComponent(Lib.csvRecorte(recorte));
+    json.download = nome + ".json";
+    json.href = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(recorte, null, 2));
+    $("arquivos-recorte").hidden = false;
   }
 
   function renderImporta(r) {

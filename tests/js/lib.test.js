@@ -376,3 +376,55 @@ test("statusCarregado usa o artigo do índice, ou nenhum se faltar", () => {
   assert.equal(Lib.statusCarregado({ nome: "Acre" }, "Governo"), "Dados Acre · Governo carregados.");
   assert.equal(Lib.statusCarregado(undefined, "Governo"), "Dados · Governo carregados.");
 });
+
+test("CSV do recorte: BOM, ponto e vírgula, vírgula decimal e valores como na tela", () => {
+  const dados = Lib.dadosRecorte(rn, "todos", indice);
+  const csv = Lib.csvRecorte(dados);
+  assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [239, 187, 191]);
+  const linhas = csv.slice(1).trimEnd().split("\r\n");
+  assert.equal(linhas[0], "uf;cargo;indicador;teto;valor;exibido;dt_geracao;dt_ultima_prestacao;atualizado_em;fonte");
+  assert.equal(linhas.length, dados.indicadores.length + 1);
+  assert.ok(linhas.includes("RN;todos;principal;;4240709,51;R$ 4.240.710;22/10/2026;21/10/2026;23/10/2026;" + dados.fonte));
+  assert.match(csv, /;proporcao;;0,045776;4,6%;/);
+  assert.match(csv, /;excedente;5%;1659815,54;R\$ 1\.659\.816;/);
+  assert.match(dados.fonte, /TSE/);
+});
+
+test("o arquivo segue o cargo escolhido e só inclui os tetos do card", () => {
+  for (const [uf, cargo] of [[rn, "todos"], [rn, "governador"], [br, "presidente"]]) {
+    const r = uf.recortes[cargo];
+    const dados = Lib.dadosRecorte(uf, cargo, indice);
+    assert.equal(dados.uf, uf.uf);
+    assert.equal(dados.cargo, cargo);
+    for (const campo of ["principal", "confirmado", "total", "proporcao", "n_candidatos", "n_gastaram", "n_elegiveis"]) {
+      assert.equal(dados.indicadores.find((i) => i.indicador === campo).valor, r[campo]);
+    }
+    const tetos = dados.indicadores.filter((i) => i.indicador === "excedente");
+    assert.deepEqual(tetos.map((i) => i.teto), Lib.modeloCards(uf, cargo, indice).cards[3].linhas.map((t) => t.teto));
+    assert.deepEqual(tetos.map((i) => i.valor), r.tetos.filter((t) => t.teto !== 0.15).map((t) => t.excedente));
+  }
+});
+
+test("CSV e JSON contêm só agregados, inclusive no segundo turno", () => {
+  for (const uf of [turno2, hostil]) {
+    const dados = Lib.dadosRecorte(uf, "governador", indice);
+    const arquivos = JSON.stringify(dados) + Lib.csvRecorte(dados);
+    assert.doesNotMatch(arquivos, /partido|ZZPARTIDO|"top"|"nome"/i);
+    for (const pessoa of uf.recortes.governador.top) assert.ok(!arquivos.includes(pessoa.nome));
+  }
+});
+
+test("sem recorte não há arquivo; com valor zero não se inventa uma simulação", () => {
+  assert.equal(Lib.dadosRecorte(br, "senador", indice), null);
+  const dados = Lib.dadosRecorte(vazio, "senador", indice);
+  assert.match(Lib.csvRecorte(dados), /;principal;;0;R\$ 0;/);
+  assert.ok(dados.indicadores.every((i) => !i.teto));
+});
+
+test("CSV protege células de texto e usa as datas do índice quando faltam na UF", () => {
+  const dados = Lib.dadosRecorte({ ...rn, dt_geracao: null, dt_ultima_prestacao: null }, "todos", indice);
+  assert.equal(dados.dt_geracao, indice.dt_geracao);
+  assert.equal(dados.dt_ultima_prestacao, indice.dt_ultima_prestacao);
+  dados.fonte = '=1+1;"teste"';
+  assert.ok(Lib.csvRecorte(dados).includes(';"\'=1+1;""teste"""\r\n'));
+});
