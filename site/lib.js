@@ -215,6 +215,61 @@
     );
   }
 
+  function tetosDoCard(r) {
+    if (!num(r.n_elegiveis) || !Array.isArray(r.tetos)) return [];
+    return TETOS_CARDS.map(function (alvo) {
+      return r.tetos.find(function (t) { return Math.abs(num(t.teto) - alvo) < 1e-9; });
+    }).filter(Boolean);
+  }
+
+  /* Só os agregados do recorte escolhido. O valor conserva a precisão dos dados;
+     "exibido" usa os mesmos arredondamentos do resumo e do card de tetos. */
+  function dadosRecorte(dados, cargo, indice) {
+    var r = (dados.recortes || {})[cargo];
+    if (!r) return null;
+    var indicadores = [];
+    function incluir(indicador, valor, formatar, teto) {
+      indicadores.push({ indicador: indicador, teto: teto || "", valor: valor, exibido: formatar(valor) });
+    }
+    incluir("principal", r.principal, formatBRL);
+    incluir("confirmado", r.confirmado, formatBRL);
+    incluir("total", r.total, formatBRL);
+    incluir("proporcao", r.proporcao, formatPct);
+    incluir("n_candidatos", r.n_candidatos, String);
+    incluir("n_gastaram", r.n_gastaram, String);
+    incluir("piso_campanha", indice.piso_campanha || 50000, formatBRL);
+    incluir("n_elegiveis", r.n_elegiveis, String);
+    tetosDoCard(r).forEach(function (t) {
+      var teto = Math.round(t.teto * 100) + "%";
+      incluir("n_acima", t.n_acima, String, teto);
+      incluir("pct_acima", t.pct_acima, formatPct, teto);
+      incluir("excedente", t.excedente, formatBRL, teto);
+    });
+    return {
+      uf: dados.uf, cargo: cargo, indicadores: indicadores,
+      dt_geracao: dados.dt_geracao || indice.dt_geracao || "data indisponível",
+      dt_ultima_prestacao: dados.dt_ultima_prestacao || indice.dt_ultima_prestacao || "data indisponível",
+      atualizado_em: formatarData(indice.gerado_em),
+      fonte: "TSE, dados abertos de prestação de contas (despesas contratadas, dados parciais)",
+    };
+  }
+
+  function celulaCsv(valor) {
+    if (typeof valor === "number") return String(valor).replace(".", ",");
+    var texto = String(valor);
+    if (/^\s*[=+@-]/.test(texto)) texto = "'" + texto;
+    return /[;"\r\n]/.test(texto) ? '"' + texto.replace(/"/g, '""') + '"' : texto;
+  }
+
+  function csvRecorte(d) {
+    var linhas = ["uf;cargo;indicador;teto;valor;exibido;dt_geracao;dt_ultima_prestacao;atualizado_em;fonte"];
+    d.indicadores.forEach(function (i) {
+      linhas.push([d.uf, d.cargo, i.indicador, i.teto, i.valor, i.exibido,
+        d.dt_geracao, d.dt_ultima_prestacao, d.atualizado_em, d.fonte].map(celulaCsv).join(";"));
+    });
+    return "\uFEFF" + linhas.join("\r\n") + "\r\n";
+  }
+
   function modeloCards(dados, cargoKey, indice, opcoes) {
     var endereco = (opcoes && opcoes.endereco) || ENDERECO_PADRAO;
     var recortes = (dados && dados.recortes) || {};
@@ -305,13 +360,10 @@
 
     // 4. tetos
     var elegiveis = num(r.n_elegiveis);
-    var tetosR = Array.isArray(r.tetos) ? r.tetos : [];
     var linhasTetos = [];
-    TETOS_CARDS.forEach(function (alvo) {
-      var t = tetosR.filter(function (x) { return Math.abs(num(x.teto) - alvo) < 1e-9; })[0];
-      if (!t) return;
+    tetosDoCard(r).forEach(function (t) {
       linhasTetos.push({
-        teto: Math.round(alvo * 100) + "%",
+        teto: Math.round(t.teto * 100) + "%",
         texto: num(t.n_acima) + " de " + elegiveis + " campanhas (" + formatPct(t.pct_acima) + ") ficariam acima do teto",
         detalhe: "Excedente somado: " + formatBRL(t.excedente),
       });
@@ -352,6 +404,8 @@
     parseHash: parseHash,
     buildHash: buildHash,
     modeloCards: modeloCards,
+    dadosRecorte: dadosRecorte,
+    csvRecorte: csvRecorte,
     fonteHero: fonteHero,
     fonteEndereco: fonteEndereco,
     tagFraca: tagFraca,
